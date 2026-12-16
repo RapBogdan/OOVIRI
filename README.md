@@ -155,10 +155,95 @@ De aceea am adăugat ruta B-soft, în care un model foarte sigur poate depăși 
 
 ### Urmează
 
-- **O metrică pe marginea măștii:** modelele diferă mai ales la margini, iar un scor pe tot obiectul ascunde diferența.
-- **Reglarea rutei B-soft** și alte variante de vot care pot diferi de A, pe NYU, unde există mască de referință.
+- **Alegerea modelului per regiune sau per pixel**, în locul unui vot cu ponderi fixe: limita superioară din evaluare arată că acolo e câștigul.
+- **Ponderi măsurate pe imagini separate** de cele de test și reglarea rutelor B-soft și E.
 - **Margini mai curate în compunere:** rafinarea marginii după imaginea color.
-- **Interfața demonstratorului.**
+
+## Sprint 2: evaluarea ocluziei și rutele noi de vot
+
+Întrebarea sprintului: cât câștigă ocluzia prin vot față de un singur model și care fel de vot e cel mai bun?
+
+### Rute care pot da altă mască decât A
+
+Rutele B și C dau mereu masca rutei A (vezi mai sus). Pe lângă B-soft am adăugat trei rute care pot decide altfel:
+
+- **Ruta C-medie, media adâncimilor:** ca ruta C, dar cu media în loc de mediană. Un model care vede suprafața mult mai aproape sau mult mai departe mută media, deci poate răsturna votul celorlalte două.
+- **Ruta C-pond, media ponderată:** media cu ponderi 1 / AbsRel², deci modelul mai precis trage mai tare adâncimea comună.
+- **Ruta E, vot pe regiuni:** zona din jurul obiectului e împărțită în regiuni mici de culoare asemănătoare (superpixeli SLIC, implementați în `ooviri/regions.py`), iar fiecare regiune decide ca întreg: e ascunsă dacă mai mult de jumătate din voturile date în ea (toate modelele, toți pixelii ei) spun „ascuns”. Marginea măștii urmează astfel marginile din fotografie.
+
+### Metodologia
+
+Evaluarea e în `ooviri/evaluate.py` și se rulează cu `python -m ooviri eval`.
+
+1. **Date:** cele 654 de imagini de test NYU Depth V2, cu adâncimea Kinect ca referință.
+2. **Cazuri:** pe fiecare imagine, 3 obiecte virtuale (sferă, cub, cilindru) puse în poziții aleatoare, reproductibile. Adâncimea obiectului e aleasă între cea mai apropiată și cea mai îndepărtată suprafață din jurul lui. Se păstrează doar plasările pe care referința le ascunde între 10% și 90%: un obiect complet vizibil sau complet ascuns nu spune nimic despre marginea de ocluzie. Rezultă 1962 cazuri.
+3. **Masca de referință:** testul de adâncime per pixel, făcut cu adâncimea reală.
+4. **Metrici**, calculate doar pe pixelii obiectului unde referința are adâncime:
+   - **IoU** și **F1** ale clasei „ascuns”;
+   - **IoU pe margine:** IoU numărat doar într-o fâșie de-a lungul marginii reale de ocluzie (lățimea = 4% din mărimea obiectului, minimum 2 pixeli). Modelele greșesc la margini, iar scorul pe tot obiectul e dominat de interiorul ușor.
+5. **Comparația cu baseline-ul:** pentru fiecare metodă, diferența de IoU față de ruta A pe aceleași cazuri (medie ± eroare standard) și în câte cazuri e mai bună, egală sau mai slabă.
+6. **„Cel mai bun model, ales per caz”** e o limită superioară: modelul cu cel mai mare IoU în fiecare caz, ales știind referința. Nu e o metodă utilizabilă; arată cât s-ar putea câștiga alegând bine modelul.
+7. **De unde vine scara metrică** contează, așa că evaluarea e repetată în cinci variante, pe aceleași cazuri:
+   - *varianta 1:* Depth Anything V2 și MiDaS aliniate pe ZoeDepth, fără nicio informație din adâncimea reală. E situația de pe fotografiile proprii.
+   - *variantele 2–4:* fiecare model corectat separat (scară și decalaj) pe 3, 10 sau 2000 de puncte luate la întâmplare din adâncimea reală (`--calibrare K`). E echivalentul pe NYU al punctelor măsurate cu ruleta.
+   - *varianta 5:* alinierea din evaluarea P1: Depth Anything V2 și MiDaS aliniate pe adâncimea reală, ZoeDepth lăsat cum e (`scripts/harti_poze.py ... --gt`).
+
+Variantele 4 și 5 folosesc adâncimea reală la aliniere, deci sunt limite superioare, nu situații reale.
+
+### Rezultate preliminare
+
+IoU mediu pe 1962 cazuri. Îngroșat: cea mai bună metodă utilizabilă din fiecare variantă.
+
+| De unde vine scara | DA V2 | MiDaS | ZoeDepth | A (= B) | B-soft | C-medie | C-pond | E | cel mai bun model per caz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1. Toate pe ZoeDepth (fără adâncime reală) | 0,575 | 0,537 | **0,621** | 0,598 | 0,605 | 0,596 | 0,608 | 0,597 | 0,686 |
+| 2. Fiecare model corectat pe 3 puncte | 0,594 | 0,488 | **0,617** | 0,607 | 0,611 | 0,595 | 0,613 | 0,603 | 0,705 |
+| 3. Fiecare model corectat pe 10 puncte | 0,608 | 0,514 | **0,644** | 0,625 | 0,627 | 0,611 | 0,629 | 0,621 | 0,727 |
+| 4. Fiecare model corectat pe 2000 de puncte | 0,601 | 0,518 | **0,664** | 0,626 | 0,625 | 0,609 | 0,628 | 0,622 | 0,732 |
+| 5. DA V2 și MiDaS aliniate pe adâncimea reală (P1), ZoeDepth neatins | 0,606 | 0,552 | 0,621 | 0,628 | **0,647** | 0,634 | 0,646 | 0,626 | 0,731 |
+
+Varianta 1 în detaliu:
+
+| Metodă | IoU | F1 | IoU pe margine | IoU față de A | mai bună / egală / mai slabă decât A |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Depth Anything V2 | 0,575 | 0,682 | 0,407 | −0,023 ± 0,003 | 550 / 604 / 808 |
+| MiDaS | 0,537 | 0,646 | 0,399 | −0,061 ± 0,004 | 350 / 539 / 1073 |
+| ZoeDepth | 0,621 | 0,722 | 0,413 | +0,023 ± 0,004 | 936 / 425 / 601 |
+| Ruta A · vot majoritar | 0,598 | 0,703 | 0,420 | – | 0 / 1962 / 0 |
+| Ruta B · vot ponderat | 0,598 | 0,703 | 0,420 | +0,000 ± 0,000 | 0 / 1962 / 0 |
+| Ruta B-soft · vot cu margine | 0,605 | 0,709 | 0,421 | +0,006 ± 0,002 | 835 / 438 / 689 |
+| Ruta C-medie · media adâncimilor | 0,596 | 0,701 | 0,416 | −0,002 ± 0,002 | 748 / 437 / 777 |
+| Ruta C-pond · media ponderată | 0,608 | 0,711 | 0,419 | +0,009 ± 0,002 | 877 / 405 / 680 |
+| Ruta E · vot pe regiuni | 0,597 | 0,702 | 0,417 | −0,002 ± 0,000 | 621 / 481 / 860 |
+| Cel mai bun model, ales per caz | 0,686 | 0,780 | 0,484 | +0,088 ± 0,003 | 1433 / 388 / 141 |
+
+Tabelele complete, pentru toate variantele, sunt în `rezultate/ocluzie_nyu/`.
+
+Ce arată:
+
+- **Votul bate cel mai bun model doar în varianta 5.** Acolo fiecare model are scara lui, deci modelele greșesc în locuri diferite, iar B-soft și C-pond trec cu circa 0,025 peste ZoeDepth.
+- **În variantele 1–4, ZoeDepth singur e cel mai bun.** În varianta 1, celelalte două modele îi moștenesc scara și greșesc odată cu el. În variantele 2–4, ZoeDepth corectat e mult peste MiDaS, care trage votul în jos.
+- **Votul bate totuși celelalte două modele** în toate variantele, deci protejează de alegerea unui model slab.
+- **Rutele care țin cont de încrederea modelului (B-soft, C-pond) sunt cele mai bune rute** și sunt peste votul majoritar în variantele 1, 2, 3 și 5.
+- **Ruta B dă masca rutei A în toate cele 1962 cazuri**, cum arată și calculul.
+- **Media simplă (C-medie) și votul pe regiuni (E) nu ajută:** sunt la egalitate cu A sau puțin sub. Pe suprafețe fără textură, regiunile ies pătrate, iar marginea măștii iese în trepte.
+- **Marginea e partea grea:** IoU pe margine e în jur de 0,40 pentru toate metodele, față de 0,60 pe tot obiectul.
+- **Corecția scării pe 3 puncte ajută puțin votul (0,598 → 0,607), dar nu și ZoeDepth**; pe 10 puncte ajută toate metodele în afară de MiDaS. Trei puncte alese la întâmplare sunt prea puține pentru o corecție sigură; pe fotografiile proprii, punctele au fost alese la adâncimi diferite.
+- **Mai e loc de câștig:** alegând la fiecare caz modelul potrivit s-ar ajunge la 0,69–0,73.
+
+Limite:
+
+- Ponderile și erorile din `config/priors.json` vin din evaluarea P1 pe același set de test. Sunt doar șase numere, dar corect e să fie măsurate pe imagini separate.
+- Obiectele sunt primitive, iar plasările sunt aleatoare, nu alese de un om.
+- Ruta E are un singur reglaj (mărimea regiunilor), neexplorat încă.
+
+Pe fotografiile proprii nu există mască de referință. Acolo rutele noi decid altfel decât A pe cel mult 2,3% din obiect în cazurile ușoare și pe 1,9–7,0% în cazul monitorului (`outputs/foto_real/rezumat.csv`, coloanele `*_difera_de_A`).
+
+### Demonstratorul
+
+`python -m ooviri gui` (sau `interfata.cmd`) deschide o fereastră în care obiectul se mută cu mouse-ul, adâncimea se schimbă cu rotița, iar tabelul din dreapta arată ce ascunde fiecare model și fiecare rută. Pe imaginile NYU apar și referința și IoU. Pe fotografiile proprii, corecția cu ruleta se poate porni și opri. Pentru o imagine nouă, cele trei modele din `depth/` rulează pe loc.
+
+![Demonstratorul](docs/img/interfata.jpg)
 
 ## Instalare și rulare
 
@@ -193,11 +278,25 @@ python -m ooviri batch --placements data/photos/plasari.json --images data/photo
 - `batch` calibrează fiecare model pe punctele măsurate ale pozei, alege adâncimea obiectului între două repere din poză (`z_intre` în `plasari.json`) și scrie măștile, imaginile AR, panourile și `rezumat.csv`.
 - `config/priors.json` conține ponderi provizorii, luate din evaluarea P1 pe NYU.
 
+Evaluarea ocluziei pe NYU și demonstratorul:
+
+```bash
+python scripts/harti_poze.py data/nyu_test data/nyu_depth          # hărțile, aliniate pe ZoeDepth (varianta 1)
+python scripts/harti_poze.py data/nyu_test data/nyu_depth_gt --gt  # aliniate pe adâncimea reală (varianta 5)
+python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth --priors config/priors.json --n 3 --out outputs/eval_ocluzie
+python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth --priors config/priors.json --n 3 --calibrare 3 --out outputs/eval_ocluzie_cal3
+python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth_gt --priors config/priors.json --n 3 --out outputs/eval_ocluzie_gt
+python -m ooviri gui                                               # demonstratorul
+```
+
+Fiecare rulare `eval` durează circa 10 minute și scrie `ocluzie_cazuri.csv` (un rând per caz și metodă) și `ocluzie_rezumat.csv`.
+
 Fără date externe și fără GPU:
 
 ```bash
-python -m ooviri demo        # scenă sintetică și modele de adâncime simulate -> outputs/demo_sintetic
-python -m pytest -q          # 53 de teste
+python -m ooviri demo                 # scenă sintetică și modele de adâncime simulate -> outputs/demo_sintetic
+python -m ooviri eval --sintetic 12   # aceeași evaluare pe scene sintetice: verifică metoda
+python -m pytest -q                   # 70 de teste
 ```
 
 Demo-ul sintetic verifică lanțul de prelucrare; nu este un rezultat al proiectului.
@@ -214,19 +313,24 @@ evaluation/run.py      evaluarea pe NYU test -> CSV
 ooviri/sprite.py       obiectul virtual 2.5D: sferă, cub, cilindru
 ooviri/placement.py    plasarea în imagine și plasări aleatoare reproductibile
 ooviri/occlusion.py    testul de ocluzie per pixel
-ooviri/voting.py       rutele A, B și B-soft
+ooviri/voting.py       rutele A, B, B-soft și media adâncimilor (C-medie, C-pond)
+ooviri/regions.py      ruta E: superpixeli SLIC și votul pe regiuni
+ooviri/metrics.py      IoU, F1 și IoU pe marginea de ocluzie
+ooviri/evaluate.py     evaluarea ocluziei față de adâncimea reală
+ooviri/gui.py          demonstratorul
 ooviri/compose.py      imaginea AR, suprapuneri de măști, panouri
 ooviri/pipeline.py     tot lanțul P2 pentru o imagine + salvarea rezultatelor
 ooviri/measure.py      puncte măsurate cu ruleta și calibrarea scării
 ooviri/camera.py       camera pinhole: câți pixeli are un metru la o adâncime dată
-ooviri/cli.py          linia de comandă: demo, run, batch, check, preview, sprites, placements
+ooviri/cli.py          linia de comandă: demo, run, batch, eval, gui, check, preview, sprites, placements
 ooviri/synthetic.py    scenă sintetică și modele simulate, doar pentru dezvoltare și teste
 scripts/download_nyu.py  descărcarea setului de date
-scripts/harti_poze.py    hărțile de adâncime ale fotografiilor proprii
+scripts/harti_poze.py    hărțile de adâncime pentru un folder de imagini (fotografii proprii sau NYU)
 tests/                 teste automate pentru partea P2
 config/priors.json     ponderile și erorile modelelor, pentru rutele B și B-soft
 notebooks/depth.ipynb  tot lanțul, interactiv, pe imaginile din lista IMAGINI
 figures/, docs/img/    imaginile din README
+rezultate/ocluzie_nyu/ tabelele evaluării ocluziei pe NYU, pentru cele cinci variante
 data/photos/           fotografiile proprii, măsurătorile și plasările (în Git)
 data/, models/, outputs/  locale, ignorate de Git
 ```

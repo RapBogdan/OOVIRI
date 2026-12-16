@@ -11,16 +11,21 @@ from PIL import Image
 from .camera import Camera
 from .compose import compose, crop, grid, overlay_mask, vote_overlay
 from .depthio import colorize_depth, resize_depth, save_image
-from .metrics import f1, iou
+from .metrics import boundary_iou, f1, iou
 from .occlusion import margin, occlusion_mask, valid_depth
 from .placement import PlacedSprite, Placement, place
+from .regions import region_vote
 from .sprite import Sprite
-from .voting import majority_vote, same_as_majority, soft_weighted_vote, vote_count, weighted_vote
+from .voting import (majority_vote, mean_depth, same_as_majority, soft_weighted_vote, vote_count,
+                     weighted_vote)
 
 ROUTE_LABELS = {
     "A": "Ruta A · vot majoritar",
     "B": "Ruta B · vot ponderat",
     "B_soft": "Ruta B-soft · vot cu margine",
+    "C_medie": "Ruta C-medie · media adâncimilor",
+    "C_pond": "Ruta C-pond · media ponderată",
+    "E": "Ruta E · vot pe regiuni",
 }
 EXTRA_LABELS = {"ruta_C": "Ruta C · mediana adâncimii"}
 
@@ -83,9 +88,10 @@ def run(rgb: np.ndarray, depths: dict[str, np.ndarray], sprite: Sprite, placemen
     names = list(depths)
     pri = {n: (priors or {}).get(n, ModelPrior()) for n in names}
     model_masks: dict[str, np.ndarray] = {}
-    margins, taus = [], []
+    margins, taus, fitted = [], [], []
     for n in names:
         d = _fit_depth(depths[n], (H, W))
+        fitted.append(d)
         model_masks[n] = occlusion_mask(d, placed, eps)
         margins.append(margin(d, placed))
         # a model's error grows with distance: typical error = relative error x depth
@@ -97,6 +103,11 @@ def run(rgb: np.ndarray, depths: dict[str, np.ndarray], sprite: Sprite, placemen
         "A": majority_vote(masks),
         "B": weighted_vote(masks, weights),
         "B_soft": soft_weighted_vote(margins, weights, taus) & placed.footprint,
+        # the routes below can give a mask that differs from A even with three models
+        "C_medie": occlusion_mask(mean_depth(fitted), placed, eps),
+        "C_pond": occlusion_mask(mean_depth(fitted, [1.0 / max(pri[n].abs_rel, 1e-3) ** 2 for n in names]),
+                                 placed, eps),
+        "E": region_vote(rgb, vote_count(masks) / float(len(masks)), placed),
     }
     extra_masks = {n: occlusion_mask(_fit_depth(d, (H, W)), placed, eps) for n, d in (extra_depths or {}).items()}
 
@@ -117,9 +128,12 @@ def run(rgb: np.ndarray, depths: dict[str, np.ndarray], sprite: Sprite, placemen
         result.gt_mask = occlusion_mask(gt, placed, eps)
         result.composites["referinta"] = compose(rgb, placed, result.gt_mask)
         region = placed.footprint & valid_depth(gt)   # score only where the reference depth exists
+        x0, y0, x1, y1 = placed.bbox
+        band = max(2, int(round(0.04 * max(x1 - x0, y1 - y0))))   # strip along the real edge, scaled to the object
         everything = {**model_masks, **{f"ruta_{r}": v for r, v in route_masks.items()}, **extra_masks}
         for name, m in everything.items():
-            result.scores[name] = {"iou": iou(m, result.gt_mask, region), "f1": f1(m, result.gt_mask, region)}
+            result.scores[name] = {"iou": iou(m, result.gt_mask, region), "f1": f1(m, result.gt_mask, region),
+                                   "iou_margine": boundary_iou(m, result.gt_mask, region, band)}
     return result
 
 
@@ -214,7 +228,7 @@ def save_outputs(result: RunResult, rgb: np.ndarray, outdir: str | Path, stem: s
                             **{f"ruta_{r}": int(m.sum()) for r, m in result.route_masks.items()},
                             **{n: int(m.sum()) for n, m in result.extra_masks.items()}},
         "pixeli_cu_dezacord": int(((result.counts > 0) & (result.counts < len(names))).sum()),
-        "scoruri": result.scores,
+        "scoruri": {name: {k: (None if v != v else v) for k, v in sc.items()} for name, sc in result.scores.items()},
     }
     if "ruta_C" in result.extra_masks:
         report["ruta_C_identica_cu_A"] = bool(np.array_equal(result.extra_masks["ruta_C"], result.route_masks["A"]))

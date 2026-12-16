@@ -14,6 +14,11 @@ Note on route C (P1: per-pixel median of the three depth maps, then one depth te
 The median of three depths is in front of the object exactly when at least two of
 them are, so the occlusion mask of route C is always the mask of route A. Route C is
 still a better depth map than each model, but for occlusion it cannot differ from A.
+
+Routes that can differ from A (sprint 2):
+Route C-medie  mean of the depth maps instead of the median, then one depth test (`mean_depth`).
+Route C-pond   the same with weights 1 / AbsRel^2, so a more precise model pulls the fused depth.
+Route E        vote per image region instead of per pixel (`ooviri.regions.region_vote`).
 """
 from __future__ import annotations
 
@@ -59,6 +64,26 @@ def same_as_majority(weights: Sequence[float]) -> bool:
         if (w[chosen].sum() > 0.5 * w.sum()) != (chosen.sum() * 2 > n):
             return False
     return True
+
+
+def mean_depth(depths: Sequence[np.ndarray], weights: Sequence[float] | None = None) -> np.ndarray:
+    """Per-pixel (weighted) mean of several depth maps, in metres; 0 where no map has a usable value.
+
+    Unlike the median (route C), the mean moves when a single model is far off, so the
+    occlusion mask of the fused map can differ from the majority vote: one model that puts
+    the surface much closer can hide the object against the other two, and the other way round.
+    """
+    if len(depths) == 0:
+        raise ValueError("at least one depth map is needed")
+    stack = np.stack([np.asarray(d, dtype=np.float64) for d in depths])
+    w = np.ones(len(depths)) if weights is None else np.asarray(weights, dtype=np.float64)
+    if w.shape != (stack.shape[0],) or np.any(w < 0) or w.sum() <= 0:
+        raise ValueError("one non-negative weight per depth map is needed, not all zero")
+    ok = np.isfinite(stack) & (stack > 0)
+    wk = w[:, None, None] * ok
+    total = wk.sum(axis=0)
+    fused = (wk * np.where(ok, stack, 0.0)).sum(axis=0) / np.maximum(total, 1e-12)
+    return np.where(total > 0, fused, 0.0).astype(np.float32)
 
 
 def soft_weighted_vote(margins: Sequence[np.ndarray], weights: Sequence[float],

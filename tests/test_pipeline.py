@@ -23,7 +23,7 @@ def test_end_to_end_on_the_synthetic_room(scene, tmp_path):
     rgb, gt, depths = scene
     res = run(rgb, depths, make_sphere(px=64), Placement(300, 300, 2.0), camera=NYU, gt_depth=gt)
 
-    assert set(res.route_masks) == {"A", "B", "B_soft"}
+    assert set(res.route_masks) == {"A", "B", "B_soft", "C_medie", "C_pond", "E"}
     masks = list(res.model_masks.values())
     everyone, anyone = np.logical_and.reduce(masks), np.logical_or.reduce(masks)
     for m in res.route_masks.values():
