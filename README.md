@@ -155,7 +155,8 @@ De aceea am adăugat ruta B-soft, în care un model foarte sigur poate depăși 
 
 ### Urmează
 
-- **Alegerea modelului per regiune sau per pixel**, în locul unui vot cu ponderi fixe: limita superioară din evaluare arată că acolo e câștigul.
+- **Votanți cu scară proprie:** înlocuirea lui MiDaS cu un model care dă direct metri, ca modelele să nu mai moștenească scara de la ZoeDepth. E situația în care votul a câștigat în evaluare (varianta 5).
+- **Ruta D cu informație despre toată imaginea**, nu doar despre pixel, ca să poată alege modelul potrivit per imagine: limita superioară din evaluare arată că acolo e câștigul.
 - **Ponderi măsurate pe imagini separate** de cele de test și reglarea rutelor B-soft și E.
 - **Margini mai curate în compunere:** rafinarea marginii după imaginea color.
 
@@ -165,11 +166,12 @@ De aceea am adăugat ruta B-soft, în care un model foarte sigur poate depăși 
 
 ### Rute care pot da altă mască decât A
 
-Rutele B și C dau mereu masca rutei A (vezi mai sus). Pe lângă B-soft am adăugat trei rute care pot decide altfel:
+Rutele B și C dau mereu masca rutei A (vezi mai sus). Pe lângă B-soft am adăugat patru rute care pot decide altfel:
 
 - **Ruta C-medie, media adâncimilor:** ca ruta C, dar cu media în loc de mediană. Un model care vede suprafața mult mai aproape sau mult mai departe mută media, deci poate răsturna votul celorlalte două.
 - **Ruta C-pond, media ponderată:** media cu ponderi 1 / AbsRel², deci modelul mai precis trage mai tare adâncimea comună.
 - **Ruta E, vot pe regiuni:** zona din jurul obiectului e împărțită în regiuni mici de culoare asemănătoare (superpixeli SLIC, implementați în `ooviri/regions.py`), iar fiecare regiune decide ca întreg: e ascunsă dacă mai mult de jumătate din voturile date în ea (toate modelele, toți pixelii ei) spun „ascuns”. Marginea măștii urmează astfel marginile din fotografie.
+- **Ruta D, vot învățat:** o rețea mică (două straturi ascunse de câte 32 de neuroni) decide pentru fiecare pixel al obiectului. Vede cât de în față sau în spate pune fiecare model suprafața reală față de obiect și cât se contrazic modelele, și răspunde cu probabilitatea că pixelul e ascuns. E antrenată pe imagini NYU, unde adâncimea reală dă răspunsul corect (`ooviri/learned.py`, `scripts/antreneaza_ruta_D.py`). Era extensia opțională din planul inițial.
 
 ### Metodologia
 
@@ -188,19 +190,21 @@ Evaluarea e în `ooviri/evaluate.py` și se rulează cu `python -m ooviri eval`.
    - *variantele 2–4:* fiecare model corectat separat (scară și decalaj) pe 3, 10 sau 2000 de puncte luate la întâmplare din adâncimea reală (`--calibrare K`). E echivalentul pe NYU al punctelor măsurate cu ruleta.
    - *varianta 5:* alinierea din evaluarea P1: Depth Anything V2 și MiDaS aliniate pe adâncimea reală, ZoeDepth lăsat cum e (`scripts/harti_poze.py ... --gt`).
 
+8. **Ruta D e evaluată pe imagini pe care nu le-a văzut la antrenare.** Cele 654 de imagini sunt împărțite în două jumătăți, în blocuri alternante de câte 109 imagini consecutive (imaginile vecine din NYU arată des aceeași cameră). Rețeaua folosită pe o jumătate e antrenată doar pe cealaltă, cu alte plasări decât cele din evaluare. Ruta D a fost antrenată separat pentru variantele 1 și 5.
+
 Variantele 4 și 5 folosesc adâncimea reală la aliniere, deci sunt limite superioare, nu situații reale.
 
 ### Rezultate preliminare
 
 IoU mediu pe 1962 cazuri. Îngroșat: cea mai bună metodă utilizabilă din fiecare variantă.
 
-| De unde vine scara | DA V2 | MiDaS | ZoeDepth | A (= B) | B-soft | C-medie | C-pond | E | cel mai bun model per caz |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1. Toate pe ZoeDepth (fără adâncime reală) | 0,575 | 0,537 | **0,621** | 0,598 | 0,605 | 0,596 | 0,608 | 0,597 | 0,686 |
-| 2. Fiecare model corectat pe 3 puncte | 0,594 | 0,488 | **0,617** | 0,607 | 0,611 | 0,595 | 0,613 | 0,603 | 0,705 |
-| 3. Fiecare model corectat pe 10 puncte | 0,608 | 0,514 | **0,644** | 0,625 | 0,627 | 0,611 | 0,629 | 0,621 | 0,727 |
-| 4. Fiecare model corectat pe 2000 de puncte | 0,601 | 0,518 | **0,664** | 0,626 | 0,625 | 0,609 | 0,628 | 0,622 | 0,732 |
-| 5. DA V2 și MiDaS aliniate pe adâncimea reală (P1), ZoeDepth neatins | 0,606 | 0,552 | 0,621 | 0,628 | **0,647** | 0,634 | 0,646 | 0,626 | 0,731 |
+| De unde vine scara | DA V2 | MiDaS | ZoeDepth | A (= B) | B-soft | C-medie | C-pond | E | D | cel mai bun model per caz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1. Toate pe ZoeDepth (fără adâncime reală) | 0,575 | 0,537 | **0,621** | 0,598 | 0,605 | 0,596 | 0,608 | 0,597 | 0,607 | 0,686 |
+| 2. Fiecare model corectat pe 3 puncte | 0,594 | 0,488 | **0,617** | 0,607 | 0,611 | 0,595 | 0,613 | 0,603 | – | 0,705 |
+| 3. Fiecare model corectat pe 10 puncte | 0,608 | 0,514 | **0,644** | 0,625 | 0,627 | 0,611 | 0,629 | 0,621 | – | 0,727 |
+| 4. Fiecare model corectat pe 2000 de puncte | 0,601 | 0,518 | **0,664** | 0,626 | 0,625 | 0,609 | 0,628 | 0,622 | – | 0,732 |
+| 5. DA V2 și MiDaS aliniate pe adâncimea reală (P1), ZoeDepth neatins | 0,606 | 0,552 | 0,621 | 0,628 | 0,647 | 0,634 | 0,646 | 0,626 | **0,650** | 0,731 |
 
 Varianta 1 în detaliu:
 
@@ -215,17 +219,35 @@ Varianta 1 în detaliu:
 | Ruta C-medie · media adâncimilor | 0,596 | 0,701 | 0,416 | −0,002 ± 0,002 | 748 / 437 / 777 |
 | Ruta C-pond · media ponderată | 0,608 | 0,711 | 0,419 | +0,009 ± 0,002 | 877 / 405 / 680 |
 | Ruta E · vot pe regiuni | 0,597 | 0,702 | 0,417 | −0,002 ± 0,000 | 621 / 481 / 860 |
+| Ruta D · vot învățat | 0,607 | 0,705 | 0,390 | +0,009 ± 0,005 | 1006 / 201 / 755 |
 | Cel mai bun model, ales per caz | 0,686 | 0,780 | 0,484 | +0,088 ± 0,003 | 1433 / 388 / 141 |
+
+Varianta 5 în detaliu:
+
+| Metodă | IoU | F1 | IoU pe margine | IoU față de A | mai bună / egală / mai slabă decât A |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Depth Anything V2 | 0,606 | 0,708 | 0,406 | −0,023 ± 0,004 | 575 / 541 / 846 |
+| MiDaS | 0,552 | 0,659 | 0,387 | −0,076 ± 0,004 | 311 / 527 / 1124 |
+| ZoeDepth | 0,621 | 0,722 | 0,413 | −0,007 ± 0,005 | 789 / 307 / 866 |
+| Ruta A · vot majoritar | 0,628 | 0,732 | 0,423 | – | 0 / 1962 / 0 |
+| Ruta B · vot ponderat | 0,628 | 0,732 | 0,423 | +0,000 ± 0,000 | 0 / 1962 / 0 |
+| Ruta B-soft · vot cu margine | 0,647 | 0,749 | 0,439 | +0,018 ± 0,003 | 930 / 313 / 719 |
+| Ruta C-medie · media adâncimilor | 0,634 | 0,737 | 0,426 | +0,006 ± 0,003 | 888 / 317 / 757 |
+| Ruta C-pond · media ponderată | 0,646 | 0,747 | 0,434 | +0,018 ± 0,003 | 976 / 266 / 720 |
+| Ruta E · vot pe regiuni | 0,626 | 0,729 | 0,420 | −0,002 ± 0,000 | 643 / 399 / 920 |
+| Ruta D · vot învățat | 0,650 | 0,746 | 0,412 | +0,022 ± 0,004 | 1070 / 160 / 732 |
+| Cel mai bun model, ales per caz | 0,731 | 0,822 | 0,510 | +0,102 ± 0,004 | 1369 / 371 / 222 |
 
 Tabelele complete, pentru toate variantele, sunt în `rezultate/ocluzie_nyu/`.
 
 Ce arată:
 
-- **Votul bate cel mai bun model doar în varianta 5.** Acolo fiecare model are scara lui, deci modelele greșesc în locuri diferite, iar B-soft și C-pond trec cu circa 0,025 peste ZoeDepth.
+- **Votul bate cel mai bun model doar în varianta 5.** Acolo fiecare model are scara lui, deci modelele greșesc în locuri diferite, iar B-soft, C-pond și D trec cu 0,025–0,029 peste ZoeDepth.
 - **În variantele 1–4, ZoeDepth singur e cel mai bun.** În varianta 1, celelalte două modele îi moștenesc scara și greșesc odată cu el. În variantele 2–4, ZoeDepth corectat e mult peste MiDaS, care trage votul în jos.
 - **Votul bate totuși celelalte două modele** în toate variantele, deci protejează de alegerea unui model slab.
-- **Rutele care țin cont de încrederea modelului (B-soft, C-pond) sunt cele mai bune rute** și sunt peste votul majoritar în variantele 1, 2, 3 și 5.
+- **Rutele care țin cont de încrederea modelului (B-soft, C-pond) sunt cele mai bune rute cu ponderi fixe** și sunt peste votul majoritar în variantele 1, 2, 3 și 5.
 - **Ruta B dă masca rutei A în toate cele 1962 cazuri**, cum arată și calculul.
+- **Ruta D e la nivelul celor mai bune rute cu ponderi fixe, nu peste ele.** În varianta 1 are 0,607 (C-pond 0,608, ZoeDepth 0,621); în varianta 5 are 0,650 și e cea mai bună metodă, la limită față de B-soft (0,647). Per pixel nimerește 78–80% din pixeli pe imagini nevăzute, față de 75–76% la votul majoritar, dar pe margine e mai slabă decât A. Concluzia: ce lipsește nu se vede la nivel de pixel. Greșeala unui model e mai ales o greșeală de scară pe toată imaginea, iar rețeaua vede doar pixelul.
 - **Media simplă (C-medie) și votul pe regiuni (E) nu ajută:** sunt la egalitate cu A sau puțin sub. Pe suprafețe fără textură, regiunile ies pătrate, iar marginea măștii iese în trepte.
 - **Marginea e partea grea:** IoU pe margine e în jur de 0,40 pentru toate metodele, față de 0,60 pe tot obiectul.
 - **Corecția scării pe 3 puncte ajută puțin votul (0,598 → 0,607), dar nu și ZoeDepth**; pe 10 puncte ajută toate metodele în afară de MiDaS. Trei puncte alese la întâmplare sunt prea puține pentru o corecție sigură; pe fotografiile proprii, punctele au fost alese la adâncimi diferite.
@@ -283,9 +305,11 @@ Evaluarea ocluziei pe NYU și demonstratorul:
 ```bash
 python scripts/harti_poze.py data/nyu_test data/nyu_depth          # hărțile, aliniate pe ZoeDepth (varianta 1)
 python scripts/harti_poze.py data/nyu_test data/nyu_depth_gt --gt  # aliniate pe adâncimea reală (varianta 5)
-python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth --priors config/priors.json --n 3 --out outputs/eval_ocluzie
+python scripts/antreneaza_ruta_D.py data/nyu_test data/nyu_depth config/ruta_D.json   # ruta D, circa 4 minute
+python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth --priors config/priors.json --ruta-d config/ruta_D.json --n 3 --out outputs/eval_ocluzie
 python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth --priors config/priors.json --n 3 --calibrare 3 --out outputs/eval_ocluzie_cal3
-python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth_gt --priors config/priors.json --n 3 --out outputs/eval_ocluzie_gt
+python scripts/antreneaza_ruta_D.py data/nyu_test data/nyu_depth_gt config/ruta_D_aliniere_gt.json
+python -m ooviri eval --images data/nyu_test --depth-dir data/nyu_depth_gt --priors config/priors.json --ruta-d config/ruta_D_aliniere_gt.json --n 3 --out outputs/eval_ocluzie_gt
 python -m ooviri gui                                               # demonstratorul
 ```
 
@@ -296,7 +320,7 @@ Fără date externe și fără GPU:
 ```bash
 python -m ooviri demo                 # scenă sintetică și modele de adâncime simulate -> outputs/demo_sintetic
 python -m ooviri eval --sintetic 12   # aceeași evaluare pe scene sintetice: verifică metoda
-python -m pytest -q                   # 70 de teste
+python -m pytest -q                   # 75 de teste
 ```
 
 Demo-ul sintetic verifică lanțul de prelucrare; nu este un rezultat al proiectului.
@@ -315,6 +339,7 @@ ooviri/placement.py    plasarea în imagine și plasări aleatoare reproductibil
 ooviri/occlusion.py    testul de ocluzie per pixel
 ooviri/voting.py       rutele A, B, B-soft și media adâncimilor (C-medie, C-pond)
 ooviri/regions.py      ruta E: superpixeli SLIC și votul pe regiuni
+ooviri/learned.py      ruta D: votul învățat (rețeaua se citește din config/ruta_D.json)
 ooviri/metrics.py      IoU, F1 și IoU pe marginea de ocluzie
 ooviri/evaluate.py     evaluarea ocluziei față de adâncimea reală
 ooviri/gui.py          demonstratorul
@@ -325,9 +350,11 @@ ooviri/camera.py       camera pinhole: câți pixeli are un metru la o adâncime
 ooviri/cli.py          linia de comandă: demo, run, batch, eval, gui, check, preview, sprites, placements
 ooviri/synthetic.py    scenă sintetică și modele simulate, doar pentru dezvoltare și teste
 scripts/download_nyu.py  descărcarea setului de date
+scripts/antreneaza_ruta_D.py  antrenarea rutei D pe NYU
 scripts/harti_poze.py    hărțile de adâncime pentru un folder de imagini (fotografii proprii sau NYU)
 tests/                 teste automate pentru partea P2
-config/priors.json     ponderile și erorile modelelor, pentru rutele B și B-soft
+config/priors.json     ponderile și erorile modelelor, pentru rutele B, B-soft și C-pond
+config/ruta_D*.json    rețelele rutei D, pentru variantele 1 și 5
 notebooks/depth.ipynb  tot lanțul, interactiv, pe imaginile din lista IMAGINI
 figures/, docs/img/    imaginile din README
 rezultate/ocluzie_nyu/ tabelele evaluării ocluziei pe NYU, pentru cele cinci variante

@@ -11,6 +11,7 @@ from PIL import Image
 from .camera import Camera
 from .compose import compose, crop, grid, overlay_mask, vote_overlay
 from .depthio import colorize_depth, resize_depth, save_image
+from .learned import VOTERS, LearnedVote
 from .metrics import boundary_iou, f1, iou
 from .occlusion import margin, occlusion_mask, valid_depth
 from .placement import PlacedSprite, Placement, place
@@ -26,6 +27,7 @@ ROUTE_LABELS = {
     "C_medie": "Ruta C-medie · media adâncimilor",
     "C_pond": "Ruta C-pond · media ponderată",
     "E": "Ruta E · vot pe regiuni",
+    "D": "Ruta D · vot învățat",
 }
 EXTRA_LABELS = {"ruta_C": "Ruta C · mediana adâncimii"}
 
@@ -68,13 +70,14 @@ def _fit_depth(depth: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
 def run(rgb: np.ndarray, depths: dict[str, np.ndarray], sprite: Sprite, placement: Placement,
         camera: Camera | None = None, priors: dict[str, ModelPrior] | None = None,
         gt_depth: np.ndarray | None = None, eps: float = 0.0,
-        extra_depths: dict[str, np.ndarray] | None = None) -> RunResult:
+        extra_depths: dict[str, np.ndarray] | None = None, learned: LearnedVote | None = None) -> RunResult:
     """Run every step for one image and one placement.
 
     depths        model name -> depth map in metres, aligned to the image; these models vote.
     extra_depths  depth maps that get their own occlusion mask but do not vote, e.g. the fused
                   map of route C ("ruta_C").
     gt_depth      when given, produces the reference mask and the IoU / F1 self-check.
+    learned       the trained network of route D; used when the three models it was trained with are present.
     """
     if not depths:
         raise ValueError("at least one depth map is needed")
@@ -109,6 +112,8 @@ def run(rgb: np.ndarray, depths: dict[str, np.ndarray], sprite: Sprite, placemen
                                  placed, eps),
         "E": region_vote(rgb, vote_count(masks) / float(len(masks)), placed),
     }
+    if learned is not None and all(v in names for v in VOTERS):
+        route_masks["D"] = learned.mask(dict(zip(names, fitted)), placed)
     extra_masks = {n: occlusion_mask(_fit_depth(d, (H, W)), placed, eps) for n, d in (extra_depths or {}).items()}
 
     composites = {"fara_ocluzie": compose(rgb, placed)}

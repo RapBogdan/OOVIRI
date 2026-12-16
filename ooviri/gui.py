@@ -22,6 +22,7 @@ from PIL import Image
 from .camera import NYU, Camera
 from .compose import overlay_mask, vote_overlay
 from .depthio import load_depth, load_rgb, resize_depth, save_image
+from .learned import RouteD
 from .measure import calibrate_depth, load_control_points
 from .pipeline import ROUTE_LABELS, ModelPrior, RunResult, load_priors, run
 from .placement import Placement
@@ -115,6 +116,8 @@ class Studio:
         self.work_side = work_side
         priors_file = self.root / "config" / "priors.json"
         self.priors = priors if priors is not None else (load_priors(priors_file) if priors_file.exists() else None)
+        route_d_file = self.root / "config" / "ruta_D.json"
+        self.route_d = RouteD.load(route_d_file) if route_d_file.exists() else None   # the learned vote, when trained
         self.scene: Scene | None = None
         self.kind, self.scale = "sphere", 1.0
         self.x = self.y = self.z = 0.0
@@ -161,7 +164,8 @@ class Studio:
             sprite = PRIMITIVES[self.kind](color=OBJECT_COLOUR)
             placement = Placement(x=self.x, y=self.y, z=max(0.05, self.z), scale=self.scale)
             self._result = run(self.scene.rgb, self.depths(), sprite, placement, camera=self.scene.camera,
-                               priors=self.priors, gt_depth=self.scene.gt)
+                               priors=self.priors, gt_depth=self.scene.gt,
+                               learned=self.route_d.for_image(self.scene.name) if self.route_d else None)
         return self._result
 
     def masks(self) -> dict[str, np.ndarray]:

@@ -26,6 +26,7 @@ import numpy as np
 from .camera import Camera
 from .measure import fit_calibration
 from .occlusion import occlusion_mask, valid_depth
+from .learned import LearnedVote
 from .pipeline import ModelPrior, run
 from .placement import Placement, place, random_placements
 from .sprite import PRIMITIVES, Sprite
@@ -75,11 +76,11 @@ def calibrate_on_reference(depths: dict[str, np.ndarray], gt: np.ndarray, k: int
 
 def evaluate_image(image_id: str, rgb: np.ndarray, gt: np.ndarray, depths: dict[str, np.ndarray], camera: Camera,
                    priors: dict[str, ModelPrior] | None = None, n: int = 3, seed: int = 0,
-                   hidden: tuple[float, float] = (0.1, 0.9)) -> list[dict]:
+                   hidden: tuple[float, float] = (0.1, 0.9), learned: LearnedVote | None = None) -> list[dict]:
     """One row per (placement, method) with the scores against the reference."""
     rows: list[dict] = []
     for j, (kind, sprite, placement) in enumerate(pick_placements(gt, camera, n, seed, hidden)):
-        res = run(rgb, depths, sprite, placement, camera=camera, priors=priors, gt_depth=gt)
+        res = run(rgb, depths, sprite, placement, camera=camera, priors=priors, gt_depth=gt, learned=learned)
         scored = res.placed.footprint & valid_depth(gt)
         base = {"imagine": image_id, "caz": j, "obiect": kind, "z_m": round(placement.z, 3),
                 "pixeli_obiect": int(scored.sum()),
