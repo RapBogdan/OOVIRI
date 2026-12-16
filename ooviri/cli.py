@@ -11,6 +11,8 @@ import numpy as np
 from .camera import NYU, Camera
 from .compose import compose
 from .depthio import load_depth, load_rgb, save_image
+from .learned import RouteD
+from .evaluate import calibrate_on_reference, evaluate_image, format_summary, summarize, write_csv
 from .measure import calibrate_depth, leave_one_out, load_control_points, sample_depth
 from .pipeline import ModelPrior, load_priors, run, save_outputs
 from .placement import Placement, place, random_placements, sprite_pixel_size
@@ -248,7 +250,9 @@ def cmd_batch(args) -> int:
                    "pixeli_obiect": footprint,
                    "dezacord": int(((result.counts > 0) & (result.counts < len(depths))).sum())}
             row.update({f"ocluzat_{n}": int(m.sum()) for n, m in masks.items()})
-            row["B_soft_difera_de_A"] = int((result.route_masks["B_soft"] != result.route_masks["A"]).sum())
+            for r, m in result.route_masks.items():   # pixels where a route decides differently from the majority vote
+                if r != "A":
+                    row[f"{r}_difera_de_A"] = int((m != result.route_masks["A"]).sum())
             rows.append(row)
     if rows:
         import csv
@@ -261,6 +265,62 @@ def cmd_batch(args) -> int:
             writer.writerows(rows)
         print(f"\n{len(rows)} cazuri; rezumat in {out}")
     return 0
+
+
+def cmd_eval(args) -> int:
+    """Score every model and every route against the reference depth, on many random placements."""
+    priors = load_priors(args.priors) if args.priors else None
+    route_d = RouteD.load(args.ruta_d) if args.ruta_d else None
+    rows: list[dict] = []
+    if args.sintetic:   # the synthetic room: checks the method itself, it is not a result of the project
+        for seed in range(args.sintetic):
+            rgb, gt = make_scene(seed)
+            depths = simulate_models(gt, seed)
+            pri = {}
+            for name, d in depths.items():
+                rel = np.abs(d - gt) / gt
+                pri[name] = ModelPrior(weight=float((rel < 0.05).mean()), abs_rel=float(rel.mean()))
+            rows += evaluate_image(f"sintetic_{seed:03d}", rgb, gt, depths, NYU, pri, args.n, seed)
+    else:
+        if not (args.images and args.depth_dir):
+            raise SystemExit("da --images si --depth-dir, sau --sintetic N")
+        gts = sorted(Path(args.images).glob("*_depth.png"))
+        if args.limit:
+            gts = gts[:args.limit]
+        for i, gt_path in enumerate(gts):
+            image_id = gt_path.stem[:-len("_depth")]
+            found = [q for q in (gt_path.with_name(f"{image_id}{ext}") for ext in (".png", ".jpg", ".jpeg")) if q.exists()]
+            depths, _ = _flat_depth_maps(args.depth_dir, image_id)
+            if not found or not depths:
+                continue
+            rgb = load_rgb(found[0])
+            h, w = rgb.shape[:2]
+            seed = int(image_id) if image_id.isdigit() else i
+            gt = load_depth(gt_path)
+            if args.calibrare:   # the scale of each model corrected on a few reference points, as with the tape
+                depths = calibrate_on_reference(depths, gt, args.calibrare, seed)
+            # route D: the network that was not trained on this image's half of the dataset
+            rows += evaluate_image(image_id, rgb, gt, depths, _camera(args, w, h), priors,
+                                   args.n, seed + 1000 * args.seed,
+                                   learned=route_d.for_image(image_id) if route_d else None)
+            if (i + 1) % 50 == 0:
+                print(f"  {i + 1} / {len(gts)} imagini")
+    if not rows:
+        raise SystemExit("niciun caz evaluat: lipsesc imaginile cu <id>_depth.png sau hartile <id>_<model>.npy")
+    summary = summarize(rows)
+    out = Path(args.out)
+    write_csv(out / "ocluzie_cazuri.csv", rows)
+    write_csv(out / "ocluzie_rezumat.csv", summary)
+    cases = len({(r["imagine"], r["caz"]) for r in rows})
+    print(f"{cases} cazuri pe {len({r['imagine'] for r in rows})} imagini\n")
+    print(format_summary(summary))
+    print(f"\nrezultate in {out.resolve()}")
+    return 0
+
+
+def cmd_gui(args) -> int:
+    from .gui import main_gui   # tkinter is only needed here
+    return main_gui(args.root, snapshot=args.captura, first=args.imagine)
 
 
 def cmd_placements(args) -> int:
@@ -336,6 +396,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="outputs/batch")
     camera_args(p)
     p.set_defaults(func=cmd_batch)
+
+    p = sub.add_parser("eval", help="evalueaza ocluzia fata de adancimea reala: modele si rute, IoU / F1 / margine")
+    p.add_argument("--images", help="folder cu <id>.png si <id>_depth.png (adancimea reala, uint16 in mm)")
+    p.add_argument("--depth-dir", help="folder cu <id>_<model>.npy, cum scrie depth.run")
+    p.add_argument("--priors", help="JSON cu ponderile si erorile modelelor (de la P1)")
+    p.add_argument("--n", type=int, default=3, help="plasari pe imagine")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--limit", type=int, default=0, help="doar primele N imagini; 0 = toate")
+    p.add_argument("--ruta-d", help="JSON cu ruta D antrenata (scripts/antreneaza_ruta_D.py)")
+    p.add_argument("--calibrare", type=int, default=0, metavar="K",
+                   help="corecteaza fiecare model pe K puncte luate din adancimea reala (ca ruleta pe poze); 0 = fara")
+    p.add_argument("--sintetic", type=int, default=0, metavar="N",
+                   help="in loc de imagini reale: N scene sintetice cu modele simulate (verifica metoda)")
+    p.add_argument("--out", default="outputs/eval_ocluzie")
+    camera_args(p)
+    p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("gui", help="demonstratorul: fereastra in care muti obiectul si compari modelele si rutele")
+    p.add_argument("--root", default=".", help="radacina proiectului (cu data/ si config/)")
+    p.add_argument("--imagine", help="imaginea cu care porneste, de exemplu foto_04_monitor")
+    p.add_argument("--captura", help=argparse.SUPPRESS)
+    p.set_defaults(func=cmd_gui)
 
     p = sub.add_parser("check", help="compara hartile de adancime cu punctele masurate cu ruleta pe o poza proprie")
     p.add_argument("--measurements", default="data/photos/masuratori.json")
