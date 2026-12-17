@@ -11,7 +11,7 @@ import numpy as np
 from .camera import NYU, Camera
 from .compose import compose
 from .depthio import load_depth, load_rgb, save_image
-from .learned import RouteD
+from .learned import RouteD, fold_of
 from .evaluate import calibrate_on_reference, evaluate_image, format_summary, summarize, write_csv
 from .measure import calibrate_depth, leave_one_out, load_control_points, sample_depth
 from .pipeline import ModelPrior, load_priors, run, save_outputs
@@ -269,7 +269,6 @@ def cmd_batch(args) -> int:
 
 def cmd_eval(args) -> int:
     """Score every model and every route against the reference depth, on many random placements."""
-    priors = load_priors(args.priors) if args.priors else None
     route_d = RouteD.load(args.ruta_d) if args.ruta_d else None
     rows: list[dict] = []
     if args.sintetic:   # the synthetic room: checks the method itself, it is not a result of the project
@@ -299,7 +298,8 @@ def cmd_eval(args) -> int:
             gt = load_depth(gt_path)
             if args.calibrare:   # the scale of each model corrected on a few reference points, as with the tape
                 depths = calibrate_on_reference(depths, gt, args.calibrare, seed)
-            # route D: the network that was not trained on this image's half of the dataset
+            # weights measured on, and route D trained on, the half of the dataset without this image
+            priors = load_priors(args.priors, fold_of(image_id)) if args.priors else None
             rows += evaluate_image(image_id, rgb, gt, depths, _camera(args, w, h), priors,
                                    args.n, seed + 1000 * args.seed,
                                    learned=route_d.for_image(image_id) if route_d else None)

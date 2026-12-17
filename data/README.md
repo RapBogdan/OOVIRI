@@ -33,11 +33,15 @@ Adâncimea reală se citește fie din `.npy` (metri), fie din PNG pe 16 biți (m
 {
   "depth_anything_v2": {"weight": 0.922, "abs_rel": 0.092},
   "midas":             {"weight": 0.865, "abs_rel": 0.120},
-  "zoedepth":          {"weight": 0.936, "abs_rel": 0.084}
+  "zoedepth":          {"weight": 0.936, "abs_rel": 0.084},
+  "pliuri": [{...}, {...}]
 }
 ```
 
 - `weight` = acuratețea modelului; ponderea votului lui în rutele B și B-soft.
 - `abs_rel` = eroarea relativă medie de adâncime; spune cât de sigur e un vot în ruta B-soft.
 
-Valorile de acum sunt provizorii: δ1 și AbsRel din evaluarea pe NYU, cu aliniere pe ZoeDepth. Pentru hărțile aliniate pe adâncimea reală există `config/priors_aliniere_gt.json`, cu aceeași structură.
+Valorile sunt δ1 și AbsRel pe NYU, cu aliniere pe ZoeDepth, scrise de `scripts/ponderi.py`. Pentru hărțile aliniate pe adâncimea reală există `config/priors_aliniere_gt.json`, cu aceeași structură.
+
+- Cele trei valori de sus sunt măsurate pe toate cele 654 de imagini și se folosesc pe fotografiile proprii și în demonstrator.
+- `pliuri` are aceeași structură, câte un set de valori pentru fiecare jumătate a setului NYU. `pliuri[k]` se folosește la evaluarea imaginilor din jumătatea `k` și e măsurat doar pe cealaltă, ca nicio imagine să nu fie evaluată cu ponderi calculate din ea.

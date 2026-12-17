@@ -1,6 +1,45 @@
 {
-  "_sursa": "python -m evaluation.run (rezultate/adancime_nyu/adancime.csv): NYU Depth V2 test, 654 de imagini, crop Eigen, cu aliniere pe adancimea reala (varianta 5). weight = delta1. Masurate pe acelasi set pe care se evalueaza ocluzia.",
-  "depth_anything_v2": {"weight": 0.956, "abs_rel": 0.062},
-  "midas": {"weight": 0.900, "abs_rel": 0.099},
-  "zoedepth": {"weight": 0.936, "abs_rel": 0.084}
+  "_sursa": "python scripts/ponderi.py data/nyu_depth_gt config/priors_aliniere_gt.json: NYU Depth V2 test, 654 de imagini, crop Eigen. weight = delta1. pliuri[k]: pentru imaginile din jumatatea k, masurat pe cealalta.",
+  "depth_anything_v2": {
+    "weight": 0.956,
+    "abs_rel": 0.062
+  },
+  "midas": {
+    "weight": 0.9,
+    "abs_rel": 0.099
+  },
+  "zoedepth": {
+    "weight": 0.936,
+    "abs_rel": 0.084
+  },
+  "pliuri": [
+    {
+      "depth_anything_v2": {
+        "weight": 0.959,
+        "abs_rel": 0.059
+      },
+      "midas": {
+        "weight": 0.886,
+        "abs_rel": 0.105
+      },
+      "zoedepth": {
+        "weight": 0.94,
+        "abs_rel": 0.083
+      }
+    },
+    {
+      "depth_anything_v2": {
+        "weight": 0.952,
+        "abs_rel": 0.065
+      },
+      "midas": {
+        "weight": 0.915,
+        "abs_rel": 0.094
+      },
+      "zoedepth": {
+        "weight": 0.932,
+        "abs_rel": 0.086
+      }
+    }
+  ]
 }

@@ -20,6 +20,7 @@ from depth.align import align_scale
 from depth.models import MODELS, predict_raw
 from depth.run import images_in, load_gt
 from fusion import fuse_depth_median
+from ooviri.learned import fold_of
 from ooviri.pipeline import load_priors
 from ooviri.voting import mean_depth
 
@@ -40,10 +41,6 @@ def main():
     for m in MODELS:  # încălzire: încărcarea modelelor nu intră în timp
         predict_raw(first, m)
 
-    ponderi = {}  # ca ruta C-pond din ooviri/pipeline.py, pentru fiecare aliniere
-    for align, fisier in (("gt", "priors_aliniere_gt.json"), ("zoedepth", "priors.json")):
-        priors = load_priors(ROOT / "config" / fisier)
-        ponderi[align] = [1 / priors[m].abs_rel ** 2 for m in MODELS]
     scores, seconds = {}, {m: 0.0 for m in MODELS}
     for path in paths:
         image, gt = np.array(Image.open(path).convert("RGB")), load_gt(path)
@@ -52,12 +49,14 @@ def main():
             t = time.perf_counter()
             raw[m] = predict_raw(image, m)
             seconds[m] += time.perf_counter() - t
-        for align, ref in (("gt", gt), ("zoedepth", raw["zoedepth"])):
+        for align, ref, fisier in (("gt", gt, "priors_aliniere_gt.json"), ("zoedepth", raw["zoedepth"], "priors.json")):
+            # ca ruta C-pond din ooviri/pipeline.py, cu ponderile măsurate pe jumătatea fără această imagine
+            priors = load_priors(ROOT / "config" / fisier, fold_of(path.stem))
             depths = {m: raw[m] if m == "zoedepth" else align_scale(raw[m], in_crop(ref)) for m in MODELS}
             harti = list(depths.values())
             depths["ruta_C"] = fuse_depth_median(harti)
             depths["ruta_C_medie"] = mean_depth(harti)
-            depths["ruta_C_pond"] = mean_depth(harti, ponderi[align])
+            depths["ruta_C_pond"] = mean_depth(harti, [1 / priors[m].abs_rel ** 2 for m in MODELS])
             for name, d in depths.items():
                 scores.setdefault((name, align), []).append(depth_metrics(d, gt))
 

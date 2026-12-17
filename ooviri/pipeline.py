@@ -40,9 +40,14 @@ class ModelPrior:
     abs_rel: float = 0.06  # its typical relative depth error (AbsRel); sets how sure a vote is in B-soft
 
 
-def load_priors(path: str | Path) -> dict[str, ModelPrior]:
-    """Read {"model": {"weight": 0.9, "abs_rel": 0.05}, ...} from a JSON file; other keys are ignored."""
+def load_priors(path: str | Path, fold: int | None = None) -> dict[str, ModelPrior]:
+    """Read {"model": {"weight": 0.9, "abs_rel": 0.05}, ...} from a JSON file; other keys are ignored.
+
+    With a fold, the numbers under "pliuri" for images of that fold (measured on the other one), if the file has them.
+    """
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    if fold is not None and "pliuri" in raw:
+        raw = raw["pliuri"][fold]
     return {name: ModelPrior(weight=float(v.get("weight", 1.0)), abs_rel=float(v.get("abs_rel", 0.06)))
             for name, v in raw.items() if isinstance(v, dict)}
 
