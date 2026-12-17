@@ -20,6 +20,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from depth.models import DEVICE, MODELS, estimate_depth  # noqa: E402
+from evaluation.metrics import in_crop  # noqa: E402
 from fusion import fuse_depth_median  # noqa: E402
 
 
@@ -40,6 +41,8 @@ def main() -> None:
         # fără adevăr pe fotografii proprii: modelele relative se aliniază pe ZoeDepth, ca în depth.run
         gt_path = path.with_name(f"{path.stem}_depth.png")
         ref = np.array(Image.open(gt_path), dtype=np.float32) / 1000 if on_gt and gt_path.exists() else zoe
+        if gt_path.exists():  # imagine NYU: rama albă nu intră în aliniere
+            ref = in_crop(ref)
         depths = {name: zoe if name == "zoedepth" else estimate_depth(image, name, ref) for name in MODELS}
         depths["ruta_C"] = fuse_depth_median(list(depths.values()))
         for name, d in depths.items():

@@ -1,10 +1,12 @@
-"""Evaluarea adâncimii pe NYU Depth V2 test: fiecare model + ruta C, în două moduri de aliniere.
+"""Evaluarea adâncimii pe NYU Depth V2 test: fiecare model + rutele C, C-medie și C-pond, în două moduri de aliniere.
 
 Rulare: python -m evaluation.run [--n 654] [--out outputs/eval_depth.csv]
+Rezultatele pe tot setul, păstrate în Git: --out rezultate/adancime_nyu/adancime.csv
 
 Aliniere "gt": DA V2 și MiDaS aliniate pe adevărul NYU (protocolul din articole, comparabil cu SOTA).
 Aliniere "zoedepth": aliniate pe ZoeDepth, fără adevăr (cazul realist, ca pe fotografii proprii).
-ZoeDepth nu se aliniază niciodată. Timpul: secunde/imagine; ruta C costă cât cele 3 modele adunate.
+Ambele se fac doar în crop-ul Eigen, fără rama albă a imaginilor NYU.
+ZoeDepth nu se aliniază niciodată. Timpul: secunde/imagine; o rută costă cât cele 3 modele adunate.
 """
 import argparse
 import csv
@@ -18,10 +20,13 @@ from depth.align import align_scale
 from depth.models import MODELS, predict_raw
 from depth.run import images_in, load_gt
 from fusion import fuse_depth_median
+from ooviri.pipeline import load_priors
+from ooviri.voting import mean_depth
 
-from .metrics import depth_metrics
+from .metrics import depth_metrics, in_crop
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "nyu_test"
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data" / "nyu_test"
 
 
 def main():
@@ -35,6 +40,10 @@ def main():
     for m in MODELS:  # încălzire: încărcarea modelelor nu intră în timp
         predict_raw(first, m)
 
+    ponderi = {}  # ca ruta C-pond din ooviri/pipeline.py, pentru fiecare aliniere
+    for align, fisier in (("gt", "priors_aliniere_gt.json"), ("zoedepth", "priors.json")):
+        priors = load_priors(ROOT / "config" / fisier)
+        ponderi[align] = [1 / priors[m].abs_rel ** 2 for m in MODELS]
     scores, seconds = {}, {m: 0.0 for m in MODELS}
     for path in paths:
         image, gt = np.array(Image.open(path).convert("RGB")), load_gt(path)
@@ -44,12 +53,15 @@ def main():
             raw[m] = predict_raw(image, m)
             seconds[m] += time.perf_counter() - t
         for align, ref in (("gt", gt), ("zoedepth", raw["zoedepth"])):
-            depths = {m: raw[m] if m == "zoedepth" else align_scale(raw[m], ref) for m in MODELS}
-            depths["ruta_C"] = fuse_depth_median(list(depths.values()))
+            depths = {m: raw[m] if m == "zoedepth" else align_scale(raw[m], in_crop(ref)) for m in MODELS}
+            harti = list(depths.values())
+            depths["ruta_C"] = fuse_depth_median(harti)
+            depths["ruta_C_medie"] = mean_depth(harti)
+            depths["ruta_C_pond"] = mean_depth(harti, ponderi[align])
             for name, d in depths.items():
                 scores.setdefault((name, align), []).append(depth_metrics(d, gt))
 
-    seconds["ruta_C"] = sum(seconds.values())
+    seconds.update(dict.fromkeys(("ruta_C", "ruta_C_medie", "ruta_C_pond"), sum(seconds.values())))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8") as f:

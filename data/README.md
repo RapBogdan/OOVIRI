@@ -31,8 +31,8 @@ Adâncimea reală se citește fie din `.npy` (metri), fie din PNG pe 16 biți (m
 
 ```json
 {
-  "depth_anything_v2": {"weight": 0.893, "abs_rel": 0.105},
-  "midas":             {"weight": 0.853, "abs_rel": 0.122},
+  "depth_anything_v2": {"weight": 0.922, "abs_rel": 0.092},
+  "midas":             {"weight": 0.865, "abs_rel": 0.120},
   "zoedepth":          {"weight": 0.936, "abs_rel": 0.084}
 }
 ```
@@ -40,4 +40,4 @@ Adâncimea reală se citește fie din `.npy` (metri), fie din PNG pe 16 biți (m
 - `weight` = acuratețea modelului; ponderea votului lui în rutele B și B-soft.
 - `abs_rel` = eroarea relativă medie de adâncime; spune cât de sigur e un vot în ruta B-soft.
 
-Valorile de acum sunt provizorii: δ1 și AbsRel din evaluarea pe NYU, cu aliniere pe ZoeDepth.
+Valorile de acum sunt provizorii: δ1 și AbsRel din evaluarea pe NYU, cu aliniere pe ZoeDepth. Pentru hărțile aliniate pe adâncimea reală există `config/priors_aliniere_gt.json`, cu aceeași structură.

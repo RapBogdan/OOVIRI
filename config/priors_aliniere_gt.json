@@ -1,0 +1,6 @@
+{
+  "_sursa": "python -m evaluation.run (rezultate/adancime_nyu/adancime.csv): NYU Depth V2 test, 654 de imagini, crop Eigen, cu aliniere pe adancimea reala (varianta 5). weight = delta1. Masurate pe acelasi set pe care se evalueaza ocluzia.",
+  "depth_anything_v2": {"weight": 0.956, "abs_rel": 0.062},
+  "midas": {"weight": 0.900, "abs_rel": 0.099},
+  "zoedepth": {"weight": 0.936, "abs_rel": 0.084}
+}

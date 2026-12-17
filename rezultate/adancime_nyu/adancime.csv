@@ -1,0 +1,13 @@
+metoda,aliniere,AbsRel,RMSE,delta1,s_img
+depth_anything_v2,gt,0.0618,0.2981,0.9555,0.0193
+midas,gt,0.0993,0.4406,0.9003,0.0324
+zoedepth,gt,0.0843,0.3320,0.9363,0.0672
+ruta_C,gt,0.0625,0.2885,0.9587,0.1189
+ruta_C_medie,gt,0.0659,0.2984,0.9574,0.1189
+ruta_C_pond,gt,0.0612,0.2836,0.9611,0.1189
+depth_anything_v2,zoedepth,0.0921,0.3709,0.9223,0.0193
+midas,zoedepth,0.1202,0.4801,0.8647,0.0324
+zoedepth,zoedepth,0.0843,0.3320,0.9363,0.0672
+ruta_C,zoedepth,0.0874,0.3442,0.9308,0.1189
+ruta_C_medie,zoedepth,0.0909,0.3564,0.9237,0.1189
+ruta_C_pond,zoedepth,0.0874,0.3415,0.9298,0.1189
