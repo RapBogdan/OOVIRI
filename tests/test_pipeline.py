@@ -23,7 +23,7 @@ def test_end_to_end_on_the_synthetic_room(scene, tmp_path):
     rgb, gt, depths = scene
     res = run(rgb, depths, make_sphere(px=64), Placement(300, 300, 2.0), camera=NYU, gt_depth=gt)
 
-    assert set(res.route_masks) == {"A", "B", "B_soft"}
+    assert set(res.route_masks) == {"A", "B", "B_soft", "C_medie", "C_pond", "E"}
     masks = list(res.model_masks.values())
     everyone, anyone = np.logical_and.reduce(masks), np.logical_or.reduce(masks)
     for m in res.route_masks.values():
@@ -68,6 +68,15 @@ def test_priors_change_the_weighted_routes(scene, tmp_path):
     res = run(rgb, depths, make_sphere(px=64), Placement(300, 300, 2.0), camera=NYU, priors=priors)
     assert not res.b_equals_a
     assert np.array_equal(res.route_masks["B"], res.model_masks["sim_blur"])   # the heavy model decides alone
+
+
+def test_priors_measured_on_the_other_half(tmp_path):
+    file = tmp_path / "priors.json"
+    whole, folds = {"m": {"weight": 0.9, "abs_rel": 0.1}}, [{"m": {"weight": w, "abs_rel": 0.1}} for w in (0.7, 0.8)]
+    file.write_text(json.dumps({**whole, "pliuri": folds}), encoding="utf-8")
+    assert [load_priors(file, fold)["m"].weight for fold in (0, 1, None)] == [0.7, 0.8, 0.9]
+    file.write_text(json.dumps(whole), encoding="utf-8")
+    assert load_priors(file, 0)["m"].weight == 0.9          # a file without halves: the same numbers for every image
 
 
 def test_load_depth_reads_metres_from_npy_and_millimetres_from_png(tmp_path):

@@ -14,7 +14,7 @@ from matplotlib.figure import Figure
 from matplotlib.image import imsave
 from PIL import Image
 
-from evaluation.metrics import depth_metrics
+from evaluation.metrics import depth_metrics, in_crop
 from fusion import fuse_depth_median
 
 from .models import MODELS, estimate_depth
@@ -37,7 +37,7 @@ def process(path: Path, out: Path) -> dict[str, float]:
     image = np.array(Image.open(path).convert("RGB"))
     gt = load_gt(path)
     zoe = estimate_depth(image, "zoedepth")
-    ref = gt if gt is not None else zoe
+    ref = in_crop(gt) if gt is not None else zoe  # pe NYU, fără rama albă
     depths = {name: zoe if name == "zoedepth" else estimate_depth(image, name, ref) for name in MODELS}
     depths["ruta_C"] = fuse_depth_median(list(depths.values()))
     scores = {name: depth_metrics(d, gt)["AbsRel"] for name, d in depths.items()} if gt is not None else {}

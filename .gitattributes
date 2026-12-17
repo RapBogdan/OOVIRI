@@ -1,0 +1,2 @@
+# Jupyter salvează notebook-urile cu LF; fără regulă, pe Windows apar mereu ca modificate
+*.ipynb text eol=lf
